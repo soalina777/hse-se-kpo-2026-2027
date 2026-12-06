@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сводка сдач — ВышBuild</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #f4f6fb;
+      color: #17213a;
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+
+    main {
+      width: min(940px, calc(100% - 32px));
+      margin: 48px auto;
+    }
+
+    header {
+      border-bottom: 1px solid #d6deed;
+      margin-bottom: 24px;
+    }
+
+    header p {
+      color: #465777;
+      margin: 0;
+    }
+
+    h1 {
+      margin: 4px 0 16px;
+    }
+
+    form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: 12px;
+    }
+
+    label {
+      display: grid;
+      gap: 4px;
+      font-weight: 600;
+    }
+
+    input, button {
+      font: inherit;
+      border-radius: 8px;
+      padding: 9px 14px;
+    }
+
+    input {
+      border: 1px solid #8291af;
+      max-width: 100%;
+    }
+
+    button {
+      background: #2444ac;
+      color: white;
+      border: 1px solid #2444ac;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .7;
+      cursor: wait;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    dl div {
+      background: white;
+      border: 1px solid #d6deed;
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    dd {
+      margin: 0;
+      font-size: 1.65rem;
+      font-weight: 700;
+    }
+
+    .table {
+      overflow-x: auto;
+      background: white;
+      border: 1px solid #d6deed;
+      border-radius: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    th, td {
+      padding: 12px;
+      border-bottom: 1px solid #e8ecf5;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .passed {
+      color: #126544;
+      font-weight: 600;
+    }
+
+    .failed {
+      color: #9c2a39;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p>ВышBuild</p>
+      <h1>Сводка сдач</h1>
+    </header>
+    <form id="lookup">
+      <label>ID задания
+        <input id="assignment" required placeholder="Например, compose-test">
+      </label>
+      <button>Показать сводку</button>
+    </form>
+    <p id="status" role="status"></p>
+    <section id="summary" aria-label="Результаты" hidden>
+      <dl>
+        <div>
+          <dt>Всего</dt>
+          <dd id="total"></dd>
+        </div>
+        <div>
+          <dt>Прошли</dt>
+          <dd id="passed"></dd>
+        </div>
+        <div>
+          <dt>Не прошли</dt>
+          <dd id="failed"></dd>
+        </div>
+      </dl>
+      <div class="table" id="report-table" hidden>
+        <table aria-label="Отчёты по сдачам">
+          <thead>
+            <tr>
+              <th>Студент</th>
+              <th>ID артефакта</th>
+              <th>Размер, байт</th>
+              <th>Результат</th>
+            </tr>
+          </thead>
+          <tbody id="reports"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script>
+    const form = document.getElementById('lookup');
+    const assignment = document.getElementById('assignment');
+    const status = document.getElementById('status');
+    const summary = document.getElementById('summary');
+    const table = document.getElementById('report-table');
+    const reports = document.getElementById('reports');
+    const button = form.querySelector('button');
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (button.disabled) return;
+
+      const id = assignment.value.trim();
+      summary.hidden = true;
+      if (!id || id === '.' || id === '..') {
+        status.textContent = 'Введи ID задания.';
+        return;
+      }
+
+      button.disabled = true;
+      status.textContent = 'Загружаем сводку…';
+
+      try {
+        const response = await fetch('/assignments/' + encodeURIComponent(id) + '/reports');
+        if (response.status === 503) {
+          status.textContent = 'Сервис анализа недоступен. Попробуй позже.';
+          return;
+        }
+        if (!response.ok) {
+          status.textContent = 'Не удалось получить сводку. Код HTTP ' + response.status + '.';
+          return;
+        }
+
+        const data = await response.json();
+        for (const field of ['total', 'passed', 'failed']) {
+          document.getElementById(field).textContent = data[field];
+        }
+
+        reports.replaceChildren();
+        for (const report of data.reports) {
+          const row = reports.insertRow();
+          for (const value of [report.student, report.artifact_id, report.size_bytes]) {
+            row.insertCell().textContent = value;
+          }
+          const result = row.insertCell();
+          result.textContent = report.passed ? 'Прошла' : 'Не прошла';
+          result.className = report.passed ? 'passed' : 'failed';
+        }
+
+        table.hidden = data.reports.length === 0;
+        summary.hidden = false;
+        status.textContent = table.hidden ? 'По этому заданию пока нет сдач.' : '';
+      } catch {
+        status.textContent = 'Не удалось загрузить сводку. Проверь подключение к ВышBuild.';
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
